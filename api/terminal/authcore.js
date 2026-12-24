@@ -100,35 +100,47 @@ export default async function handler(req, res) {
     });
   }
 
-  // LIST
+  // LIST ALL ADMINS, PAGINATED
   if (type === "list") {
-    const { data, error } = await db
-      .from("admins")
-      .select("admin_id,username,role,status,created_at")
-      .order("created_at");
+    const admins = [];
+    const pageSize = 500;
+    let offset = 0;
 
-    if (error) {
-      return send(res, 500, {
-        success: false,
-        error: "LIST_FAILED"
-      });
+    while (true) {
+      const { data, error } = await db
+        .from("admins")
+        .select("username,admin_id")
+        .order("username", { ascending: true })
+        .range(offset, offset + pageSize - 1);
+
+      if (error) {
+        return send(res, 500, {
+          success: false,
+          error: "LIST_FAILED"
+        });
+      }
+
+      admins.push(...data);
+
+      if (data.length < pageSize) break;
+      offset += pageSize;
     }
 
     return send(res, 200, {
       success: true,
       type: "list",
-      total: data.length,
-      admins: data
+      total: admins.length,
+      admins
     });
   }
 
-  // REVOKED
-  if (type === "revoked") {
+  // REVOKE (retain old "revoked" alias)
+  if (type === "revoke" || type === "revoked") {
     const admin_id = input.admin_id;
 
     if (
       typeof admin_id !== "string" ||
-      !/^ADM-[A-F0-9]+$/i.test(admin_id)
+      !/^ADM-[A-F0-9]{14}$/i.test(admin_id)
     ) {
       return send(res, 400, {
         success: false,
@@ -163,7 +175,7 @@ export default async function handler(req, res) {
 
     return send(res, 200, {
       success: true,
-      type: "revoked",
+      type: "revoke",
       admin_id,
       message: "ADMIN_REVOKED_AND_SESSIONS_INVALIDATED"
     });
@@ -172,6 +184,6 @@ export default async function handler(req, res) {
   return send(res, 400, {
     success: false,
     error: "UNKNOWN_AUTHCORE_COMMAND",
-    supported_types: ["register", "list", "revoked"]
+    supported_types: ["register", "list", "revoke"]
   });
 }
