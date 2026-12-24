@@ -1,64 +1,209 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="referrer" content="no-referrer"><title>LEDEV Admin — Authorization</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>LEDEV Admin — Authorization</title>
 <style>
 :root{color-scheme:dark;font-family:Inter,system-ui,Arial;background:#080d18;color:#e8eefc}
 *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;background:radial-gradient(ellipse at 50% 0,#172b4d 0,transparent 55%),#080d18}
 .panel{width:min(430px,100%);padding:30px;border:1px solid #263957;border-radius:18px;background:#0d1626;box-shadow:0 24px 80px #0008}
 .brand{font-size:12px;letter-spacing:.22em;color:#7ba8f7;font-weight:800}.title{font-size:27px;margin:12px 0 8px}.muted{color:#91a1bb;font-size:14px;line-height:1.55}
 label{display:block;font-size:13px;margin:24px 0 8px;color:#b7c6df}input{width:100%;padding:14px;border-radius:10px;border:1px solid #344966;background:#080f1d;color:#fff;font-size:16px;outline:none}input:focus{border-color:#68a0ff}
-button{width:100%;margin-top:16px;padding:14px;border:0;border-radius:10px;background:#3478ed;color:white;font-weight:750;font-size:15px}
+button{width:100%;margin-top:16px;padding:14px;border:0;border-radius:10px;background:#3478ed;color:white;font-weight:750;font-size:15px;cursor:pointer}button:disabled{opacity:.55;cursor:wait}.secondary{background:#263957}
 .status{margin-top:16px;min-height:20px;font-size:13px;color:#a9b9d3}.error{color:#ff8585}.small{font-size:11px;color:#64748b;margin-top:24px}
 dialog{border:1px solid #743d4a;border-radius:14px;background:#1a1017;color:#fff;max-width:calc(100% - 30px);padding:24px}dialog::backdrop{background:#000b}
-</style></head>
-<body><main class="panel">
-<div class="brand">LEDEV / SECURITY CONSOLE</div><h1 class="title">Admin Authorization</h1>
-<p class="muted">Enter your registered administrator username to begin a one-time authorization.</p>
-<form id="loginForm"><label for="username">ADMIN USERNAME</label><input id="username" name="username" autocomplete="username" minlength="3" maxlength="64" required>
-<label for="password">ADMIN PASSWORD</label><input id="password" name="password" type="password" autocomplete="current-password" maxlength="128" required>
-<button id="submit" type="submit">CONTINUE</button></form>
-<div id="status" class="status" role="status"></div><div class="small">Protected access · One-time authorization · Secure session</div>
+</style>
+</head>
+<body>
+<main class="panel">
+  <div class="brand">LEDEV / SECURITY CONSOLE</div>
+  <h1 class="title" id="pageTitle">Identify Administrator</h1>
+  <p class="muted" id="pageDescription">Enter your administrator username. Password verification happens on the next page.</p>
+  <form id="usernameForm">
+    <label for="username">ADMIN USERNAME</label>
+    <input id="username" name="username" autocomplete="username" minlength="3" maxlength="64" required>
+    <button id="usernameButton" type="submit">IDENTIFY ADMIN</button>
+  </form>
+  <form id="passwordForm" hidden>
+    <label for="password">ADMIN PASSWORD</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" maxlength="128" required>
+    <button id="passwordButton" type="submit">VERIFY PASSWORD</button>
+    <button class="secondary" id="backButton" type="button">RETURN TO USERNAME</button>
+  </form>
+  <div id="status" class="status" role="status" aria-live="polite"></div>
+  <div class="small">Protected access · Two-step administrator authorization</div>
 </main>
-<dialog id="denied"><h2>Authorization LoginCode Identify Denied</h2><p id="deniedText">This authorization code is invalid or unavailable.</p><button id="deniedClose">RETURN TO LOGIN</button></dialog>
+<dialog id="denied">
+  <h2>Authorization LoginCode Identify Denied</h2>
+  <p id="deniedText">Refreshing a pending authorization URL is not permitted.</p>
+  <button id="deniedClose" type="button">RETURN TO LOGIN</button>
+</dialog>
 <script>
-const form=document.querySelector('#loginForm'), statusBox=document.querySelector('#status'), dialog=document.querySelector('#denied');
-function deny(message='This authorization URL cannot be used.') {
-  document.querySelector('#deniedText').textContent=message;
-  if(!dialog.open) dialog.showModal();
-  history.replaceState(null,'',location.pathname+'#admin');
-}
-document.querySelector('#deniedClose').onclick=()=>{dialog.close();location.hash='admin';};
-async function verifyFromHash(){
-  const match=location.hash.match(/^#admin\?=([A-Za-z0-9-]+)_([A-Za-z0-9_-]+)$/);
-  if(!match) return;
-  const nav=performance.getEntriesByType('navigation')[0];
-  // Reloading a pending authorization URL is always denied.
-  if(nav && nav.type==='reload'){
-    try{await fetch('/api/auth/deny-code',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify({admin_id:match[1],login_code:match[2]})});}catch{}
-    deny('Refreshing a pending authorization URL is not permitted.');return;
+(() => {
+  'use strict';
+  const $ = (selector) => document.querySelector(selector);
+  const usernameForm = $('#usernameForm');
+  const passwordForm = $('#passwordForm');
+  const statusBox = $('#status');
+  const dialog = $('#denied');
+  const STORAGE_KEY = 'ledev_pending_login_v1';
+  let busy = false;
+
+  function setStatus(message, isError = false) {
+    statusBox.textContent = message;
+    statusBox.className = isError ? 'status error' : 'status';
   }
-  const admin_id=match[1], login_code=match[2];
-  history.replaceState(null,'',location.pathname+'#admin');
-  try{
-    const r=await fetch('/api/auth/verify',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',cache:'no-store',body:JSON.stringify({admin_id,login_code})});
-    const data=await r.json();
-    if(!r.ok||!data.success){deny('The code was expired, already used, invalid, or the server could not authorize it.');return;}
-    location.replace('/dashboard.html');
-  }catch{deny('The connection failed. No login session was granted.');}
-}
-form.addEventListener('submit',async e=>{
-  e.preventDefault();const button=document.querySelector('#submit');button.disabled=true;statusBox.className='status';statusBox.textContent='Requesting authorization…';
-  try{
-    const r=await fetch('/api/auth/start',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',cache:'no-store',body:JSON.stringify({username:document.querySelector('#username').value,password:document.querySelector('#password').value})});
-    const data=await r.json();
-    if(!r.ok||!data.success) throw new Error('Username not found or authorization could not be started.');
-    // Keep the exact requested fragment shape; the server validates the code.
-    location.hash='admin?='+data.admin_id+'_'+data.login_code;
-    await verifyFromHash();
-  }catch(err){statusBox.className='status error';statusBox.textContent=err.message||'Authorization request failed.';}
-  finally{button.disabled=false;}
-});
-if(location.hash.startsWith('#admin?=')) verifyFromHash();
-</script></body></html>
+
+  function getPending() {
+    try { return JSON.parse(sessionStorage.getItem(STORAGE_KEY) || 'null'); }
+    catch { return null; }
+  }
+
+  function clearPending() {
+    sessionStorage.removeItem(STORAGE_KEY);
+    $('#password').value = '';
+  }
+
+  function showUsername() {
+    $('#pageTitle').textContent = 'Identify Administrator';
+    $('#pageDescription').textContent = 'Enter your administrator username. Password verification happens on the next page.';
+    usernameForm.hidden = false;
+    passwordForm.hidden = true;
+    setStatus('');
+  }
+
+  function showPassword() {
+    $('#pageTitle').textContent = 'Verify Administrator';
+    $('#pageDescription').textContent = 'Administrator identified. Enter the password to complete login.';
+    usernameForm.hidden = true;
+    passwordForm.hidden = false;
+    setStatus('Administrator identified. Password required.');
+    $('#password').focus();
+  }
+
+  async function invalidatePending(pending) {
+    if (!pending || !pending.admin_id || !pending.login_code) return;
+    try {
+      await fetch('/api/auth/deny-code', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        credentials: 'same-origin', cache: 'no-store',
+        body: JSON.stringify({admin_id:pending.admin_id, login_code:pending.login_code})
+      });
+    } catch (_) {}
+  }
+
+  async function denyRefresh() {
+    const pending = getPending();
+    await invalidatePending(pending);
+    clearPending();
+    history.replaceState(null, '', location.pathname + location.search + '#login');
+    $('#deniedText').textContent = 'Refreshing a pending authorization URL is not permitted. Start again from the username page.';
+    if (!dialog.open) dialog.showModal();
+    showUsername();
+  }
+
+  function route() {
+    const isPasswordRoute = location.hash === '#login?=LoginCode';
+    if (!isPasswordRoute) {
+      showUsername();
+      return;
+    }
+    const pending = getPending();
+    if (!pending || !pending.admin_id || !pending.login_code) {
+      $('#deniedText').textContent = 'No active administrator identification was found. Return to login and identify your username again.';
+      if (!dialog.open) dialog.showModal();
+      history.replaceState(null, '', location.pathname + location.search + '#login');
+      showUsername();
+      return;
+    }
+    showPassword();
+  }
+
+  $('#deniedClose').addEventListener('click', () => {
+    dialog.close();
+    clearPending();
+    location.hash = 'login';
+    showUsername();
+  });
+
+  $('#backButton').addEventListener('click', async () => {
+    await invalidatePending(getPending());
+    clearPending();
+    location.hash = 'login';
+    showUsername();
+  });
+
+  usernameForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (busy) return;
+    busy = true;
+    const button = $('#usernameButton');
+    button.disabled = true;
+    setStatus('Identifying administrator…');
+    try {
+      const response = await fetch('/api/auth/start', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        credentials: 'same-origin', cache: 'no-store',
+        body: JSON.stringify({username:$('#username').value.trim()})
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success || !data.admin_id || !data.login_code) {
+        throw new Error('Administrator username was not identified. Check the username and try again.');
+      }
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify({
+        admin_id:data.admin_id, login_code:data.login_code,
+        created_at:Date.now(), username:$('#username').value.trim()
+      }));
+      location.hash = 'login?=LoginCode';
+      route();
+    } catch (error) {
+      setStatus(error.message || 'Administrator identification failed.', true);
+    } finally {
+      busy = false;
+      button.disabled = false;
+    }
+  });
+
+  passwordForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (busy) return;
+    const pending = getPending();
+    if (!pending) { route(); return; }
+    busy = true;
+    const button = $('#passwordButton');
+    button.disabled = true;
+    setStatus('Verifying administrator password…');
+    try {
+      const response = await fetch('/api/auth/verify', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        credentials: 'same-origin', cache: 'no-store',
+        body: JSON.stringify({admin_id:pending.admin_id, login_code:pending.login_code, password:$('#password').value})
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        if (response.status === 401) throw new Error('Password is incorrect or this authorization has expired. Identify the username again if needed.');
+        throw new Error(data.error || 'Password verification failed.');
+      }
+      clearPending();
+      location.replace('/dashboard.html');
+    } catch (error) {
+      setStatus(error.message || 'Password verification failed.', true);
+    } finally {
+      busy = false;
+      button.disabled = false;
+    }
+  });
+
+  const nav = performance.getEntriesByType('navigation')[0];
+  if (location.hash === '#login?=LoginCode' && nav && nav.type === 'reload') {
+    denyRefresh();
+  } else {
+    route();
+  }
+  window.addEventListener('hashchange', route);
+})();
+</script>
+</body>
+</html>
