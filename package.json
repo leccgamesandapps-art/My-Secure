@@ -1,12 +1,16 @@
 {
   "name": "ledev-admin",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
-  "scripts": { "dev": "vercel dev" },
+  "scripts": {
+    "dev": "vercel dev"
+  },
   "dependencies": {
     "@supabase/supabase-js": "^2.57.0",
     "bcryptjs": "^3.0.2"
   },
-  "devDependencies": { "vercel": "^41.7.8" }
+  "devDependencies": {
+    "vercel": "^41.7.8"
+  }
 }

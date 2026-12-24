@@ -1,25 +1,122 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>LEDEV Admin Dashboard</title>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LEDEV Admin — Dashboard</title>
 <style>
-:root{color-scheme:dark;font-family:Inter,system-ui,Arial;background:#080d18;color:#e8eefc}*{box-sizing:border-box}body{margin:0;padding:22px;background:radial-gradient(ellipse at 50% 0,#172b4d 0,transparent 55%),#080d18;min-height:100vh}.wrap{max-width:980px;margin:30px auto}.top{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}.brand{color:#7ba8f7;letter-spacing:.2em;font-size:12px;font-weight:800}h1{font-size:30px;margin:10px 0 24px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}.card{background:#0d1626;border:1px solid #263957;border-radius:15px;padding:22px}.key{font-size:11px;color:#8da2c3;letter-spacing:.12em}.value{font-size:20px;font-weight:700;margin-top:9px;overflow-wrap:anywhere}.role{display:inline-block;padding:6px 10px;background:#18365e;color:#9bc2ff;border-radius:20px;font-size:12px}.btn{background:#b43d50;color:#fff;border:0;border-radius:9px;padding:12px 18px;font-weight:700}.muted{color:#91a1bb}.hidden{display:none}
-</style></head><body><main class="wrap"><div class="top"><div class="brand">LEDEV / ADMIN CONTROL</div><button id="logout" class="btn">LOG OUT</button></div><h1>Admin Dashboard</h1>
-<section class="grid"><div class="card"><div class="key">ADMIN USERNAME</div><div class="value" id="username">Loading…</div></div><div class="card"><div class="key">ADMIN ID</div><div class="value" id="adminId">—</div></div><div class="card"><div class="key">ADMIN ROLE</div><div class="value"><span class="role" id="role">—</span></div></div><div class="card"><div class="key">AUTHENTICATION STATUS</div><div class="value" id="status">Checking…</div></div></section>
-<p id="message" class="muted"></p></main>
+:root{color-scheme:dark;font-family:Inter,system-ui,Arial;background:#080d18;color:#e8eefc}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;padding:24px;background:#080d18}
+.header{display:flex;justify-content:space-between;align-items:center;margin-bottom:32px;flex-wrap:wrap;gap:12px}
+.brand{font-size:13px;letter-spacing:.2em;color:#7ba8f7;font-weight:800}
+h1{font-size:24px;margin:4px 0 0}.card{background:#0d1626;border:1px solid #263957;border-radius:14px;padding:20px;margin-bottom:16px}
+button{padding:10px 16px;border:0;border-radius:8px;background:#3478ed;color:#fff;font-weight:600;cursor:pointer}
+button.secondary{background:#263957}.muted{color:#91a1bb;font-size:14px}
+.table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:10px 8px;text-align:left;border-bottom:1px solid #1e2d45}
+th{color:#7ba8f7;font-weight:600}.error{color:#ff8585}
+</style>
+</head>
+<body>
+<div class="header">
+  <div>
+    <div class="brand">LEDEV / SECURITY CONSOLE</div>
+    <h1>Admin Dashboard</h1>
+  </div>
+  <div>
+    <span id="who" class="muted" style="margin-right:12px"></span>
+    <button class="secondary" id="logoutBtn">LOGOUT</button>
+  </div>
+</div>
+
+<div class="card">
+  <h2 style="margin-top:0;font-size:16px">Administrators</h2>
+  <div id="listStatus" class="muted">Loading…</div>
+  <table class="table" id="adminTable" hidden>
+    <thead><tr><th>Username</th><th>Admin ID</th><th>Role</th><th>Status</th><th></th></tr></thead>
+    <tbody id="adminBody"></tbody>
+  </table>
+</div>
+
 <script>
-async function load(){
- try{
-  const r=await fetch('/api/auth/session',{credentials:'same-origin',cache:'no-store'});
-  if(!r.ok){location.replace('/login.html#admin');return;}
-  const d=await r.json();if(!d.success||!d.admin){location.replace('/login.html#admin');return;}
-  document.querySelector('#username').textContent=d.admin.username;
-  document.querySelector('#adminId').textContent=d.admin.admin_id;
-  document.querySelector('#role').textContent=d.admin.role;
-  document.querySelector('#status').textContent='AUTHENTICATED';
- }catch{document.querySelector('#message').textContent='Unable to verify session. Dashboard access is blocked.';location.replace('/login.html#admin');}
-}
-document.querySelector('#logout').onclick=async()=>{
- document.querySelector('#logout').disabled=true;
- try{await fetch('/api/auth/logout',{method:'POST',credentials:'same-origin',cache:'no-store'});}finally{location.replace('/login.html#admin');}
-};
-load();
-</script></body></html>
+(async () => {
+  const who = document.getElementById('who');
+  const listStatus = document.getElementById('listStatus');
+  const table = document.getElementById('adminTable');
+  const body = document.getElementById('adminBody');
+
+  async function loadSession() {
+    const r = await fetch('/api/auth/session', {
+      method: 'POST',
+      credentials: 'same-origin',
+      cache: 'no-store'
+    });
+    const data = await r.json();
+    if (!r.ok || !data.success) {
+      location.replace('/login.html#login');
+      return null;
+    }
+    who.textContent = data.admin.username + ' (' + data.admin.role + ')';
+    return data.admin;
+  }
+
+  async function loadAdmins() {
+    const r = await fetch('/api/admin/list', {
+      method: 'POST',
+      credentials: 'same-origin',
+      cache: 'no-store'
+    });
+    const data = await r.json();
+    if (!r.ok || !data.success) {
+      listStatus.textContent = 'Failed to load administrators.';
+      listStatus.className = 'error';
+      return;
+    }
+    listStatus.hidden = true;
+    table.hidden = false;
+    body.innerHTML = '';
+    data.admins.forEach(a => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td>${a.username}</td>
+        <td style="font-family:monospace;font-size:12px">${a.admin_id}</td>
+        <td>${a.role}</td>
+        <td>${a.status}</td>
+        <td></td>`;
+      if (a.status === 'ACTIVE') {
+        const btn = document.createElement('button');
+        btn.className = 'secondary';
+        btn.textContent = 'Revoke';
+        btn.style.padding = '6px 10px';
+        btn.style.fontSize = '12px';
+        btn.onclick = async () => {
+          if (!confirm('Revoke ' + a.username + '?')) return;
+          const rr = await fetch('/api/admin/revoke', {
+            method: 'POST',
+            headers: {'Content-Type':'application/json'},
+            credentials: 'same-origin',
+            body: JSON.stringify({admin_id: a.admin_id})
+          });
+          const dd = await rr.json();
+          if (rr.ok && dd.success) loadAdmins();
+          else alert(dd.error || 'Revoke failed');
+        };
+        tr.lastElementChild.appendChild(btn);
+      }
+      body.appendChild(tr);
+    });
+  }
+
+  document.getElementById('logoutBtn').onclick = async () => {
+    await fetch('/api/auth/logout', {
+      method: 'POST',
+      credentials: 'same-origin'
+    });
+    location.replace('/login.html#login');
+  };
+
+  const admin = await loadSession();
+  if (admin) await loadAdmins();
+})();
+</script>
+</body>
+</html>

@@ -1,60 +1,86 @@
-# LEDEV Admin
+# LEDEV Admin v2.0
 
-Vercel-hosted admin authentication with one-time login codes, server-side sessions, and a registration/revocation terminal.
+Secure two-stage administrator authentication for LEDEV.
+
+**Website:** https://ledev-admin.vercel.app  
+**Repository:** https://github.com/leccgamesandapps-art/My-Secure
 
 ## Stack
-- Vercel Node.js Serverless Functions
-- Supabase PostgreSQL
+- Vercel Serverless Functions (Node.js)
+- Supabase PostgreSQL + service role
 - bcrypt password hashing
-- HttpOnly session cookies
+- HttpOnly + `__Host-` cookies
+- One-time 100-character LoginCode bound to the browser
 
-## Setup
-1. Create a Supabase project.
-2. Run `supabase/migrations/001_admin_auth.sql` in the Supabase SQL editor.
-3. Add the environment variables from `.env.example` to Vercel. Use the Supabase **service role** key only as a server-side Vercel environment variable. Never expose it in browser code.
-4. Import this repository into Vercel and deploy.
-5. Set `APP_ORIGIN` to the production URL.
-6. Use the registration terminal with `ADMIN_REGISTRATION_SECRET` to create the first admin.
+## Required Environment Variables (Vercel)
 
-## Registration terminal
+| Variable | How to get / generate |
+|----------|-----------------------|
+| `SUPABASE_URL` | Supabase → Project Settings → API → Project URL |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase → Project Settings → API → `service_role` key (secret) |
+| `ADMIN_REGISTRATION_SECRET` | Generate a long random string (e.g. `openssl rand -hex 32`) |
+| `SESSION_SECRET` | Generate a long random string |
+| `LOGIN_CODE_SECRET` | Generate a long random string |
+| `APP_ORIGIN` | `https://ledev-admin.vercel.app` |
+| `LOGIN_CODE_TTL_SECONDS` | `300` (5 minutes) |
+| `SESSION_TTL_SECONDS` | `28800` (8 hours) |
+
+Never put the service role key or any secret in frontend code.
+
+## Database Setup (do this once)
+
+1. Open Supabase → SQL Editor
+2. Paste and run the entire file: `supabase/RESET_AND_INSTALL.sql`
+3. Paste and run: `supabase/VERIFY_RESET.sql`
+4. Confirm 4 tables + 2 functions + RLS enabled
+
+## Register the first admin (AuthCore terminal)
+
 ```bash
-curl -X POST https://YOUR-DOMAIN/api/terminal/authorization/register \
+curl -X POST https://ledev-admin.vercel.app/api/terminal/authcore \
   -H "Authorization: Bearer YOUR_ADMIN_REGISTRATION_SECRET" \
   -H "Content-Type: application/json" \
-  -d '{"action":"menu"}'
+  -d '{"type":"register","username":"youradmin","password":"YourLongSecurePassword123!"}'
 ```
 
-Register:
+List admins:
 ```bash
-curl -X POST https://YOUR-DOMAIN/api/terminal/authorization/register \
+curl -X POST https://ledev-admin.vercel.app/api/terminal/authcore \
   -H "Authorization: Bearer YOUR_ADMIN_REGISTRATION_SECRET" \
   -H "Content-Type: application/json" \
-  -d '{"action":"register","username":"admin1","password":"Use-A-Long-Unique-Password"}'
-```
-
-List:
-```bash
-curl -X POST https://YOUR-DOMAIN/api/terminal/authorization/register \
-  -H "Authorization: Bearer YOUR_ADMIN_REGISTRATION_SECRET" \
-  -H "Content-Type: application/json" \
-  -d '{"action":"list"}'
+  -d '{"type":"list"}'
 ```
 
 Revoke:
 ```bash
-curl -X POST https://YOUR-DOMAIN/api/terminal/authorization/register \
+curl -X POST https://ledev-admin.vercel.app/api/terminal/authcore \
   -H "Authorization: Bearer YOUR_ADMIN_REGISTRATION_SECRET" \
   -H "Content-Type: application/json" \
-  -d '{"action":"revoke","admin_id":"ADM-..."}'
+  -d '{"type":"revoke","admin_id":"ADM-XXXXXXXXXXXX"}'
 ```
 
-## Login behavior
-Enter a username on `/login.html#admin`. The server issues a short-lived one-time code and the page navigates to `#admin?=ADMIN_ID_CODE`. The browser submits that code to the server. The server atomically consumes it and creates an HttpOnly session cookie.
+## Login flow
+1. Go to `/login.html#login`
+2. Enter username → server creates a 100-char LoginCode + browser binding cookie
+3. Page moves to `#login?=LoginCode&admin_id=...&code=...`
+4. Enter password → server verifies code + binding + bcrypt, then creates session cookie
+5. Redirect to `/dashboard.html`
 
-A page refresh while the code URL is pending is denied by the browser navigation check and the code is invalidated. A code used on another device first is rejected on subsequent use. A failed network request never creates a session.
+Security guarantees:
+- Copied LoginCode URL cannot be used on another browser
+- Page refresh on pending code invalidates it
+- Wrong password does not consume the code
+- Expired / already-used codes fail
 
-## Important
-The URL code is a bearer credential while pending. Do not share it. HTTPS is required in production. The registration secret is effectively a root provisioning credential: keep it private, rotate it if exposed, and do not paste it into public issues or frontend code.
+## Termux / local replace + push (optional)
 
-For high assurance, place the registration endpoint behind Vercel deployment protection or an IP allowlist in addition to its bearer secret. The endpoint intentionally returns admin IDs and usernames only to a caller possessing the registration secret.
-# My-Secure
+```bash
+cd ~/My-Secure   # or your clone path
+git pull origin main
+# edit files if needed
+git add .
+git commit -m "update"
+git push origin main
+```
+
+Vercel will auto-deploy from the main branch.
