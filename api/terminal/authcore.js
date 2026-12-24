@@ -24,8 +24,7 @@ export default async function handler(req, res) {
     });
   }
 
-  const supplied = (req.headers.authorization || "")
-    .replace(/^Bearer\s+/i, "");
+  const supplied = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
 
   if (!timingSafeString(supplied, process.env.ADMIN_REGISTRATION_SECRET)) {
     return send(res, 401, {
@@ -39,19 +38,12 @@ export default async function handler(req, res) {
     const type = String(input.type || "").toLowerCase();
 
     if (type === "register") {
-      const username = typeof input.username === "string"
-        ? input.username.trim()
-        : "";
-
-      const password = typeof input.password === "string"
-        ? input.password
-        : "";
+      const username =
+        typeof input.username === "string" ? input.username.trim() : "";
+      const password = typeof input.password === "string" ? input.password : "";
 
       if (!/^[A-Za-z0-9_.-]{3,32}$/.test(username)) {
-        return send(res, 400, {
-          success: false,
-          error: "INVALID_USERNAME"
-        });
+        return send(res, 400, { success: false, error: "INVALID_USERNAME" });
       }
 
       if (password.length < 12 || password.length > 128) {
@@ -79,9 +71,10 @@ export default async function handler(req, res) {
       if (error) {
         return send(res, error.code === "23505" ? 409 : 500, {
           success: false,
-          error: error.code === "23505"
-            ? "USERNAME_ALREADY_EXISTS"
-            : "REGISTRATION_FAILED"
+          error:
+            error.code === "23505"
+              ? "USERNAME_ALREADY_EXISTS"
+              : "REGISTRATION_FAILED"
         });
       }
 
@@ -105,10 +98,7 @@ export default async function handler(req, res) {
         .order("created_at", { ascending: true });
 
       if (error) {
-        return send(res, 500, {
-          success: false,
-          error: "LIST_FAILED"
-        });
+        return send(res, 500, { success: false, error: "LIST_FAILED" });
       }
 
       return send(res, 200, {
@@ -116,7 +106,7 @@ export default async function handler(req, res) {
         type: "list",
         total: data.length,
         admins: data,
-        rows: data.map(a => ({
+        rows: data.map((a) => ({
           username: a.username,
           admin_id: a.admin_id
         }))
@@ -126,24 +116,19 @@ export default async function handler(req, res) {
     if (type === "revoke" || type === "revoked") {
       const admin_id = input.admin_id;
 
-      if (typeof admin_id !== "string" ||
-          !/^ADM-[A-F0-9]{10,20}$/i.test(admin_id)) {
-        return send(res, 400, {
-          success: false,
-          error: "INVALID_ADMIN_ID"
-        });
+      if (
+        typeof admin_id !== "string" ||
+        !/^ADM-[A-F0-9]{10,20}$/i.test(admin_id)
+      ) {
+        return send(res, 400, { success: false, error: "INVALID_ADMIN_ID" });
       }
 
-      const { data, error } = await db.rpc(
-        "revoke_admin_and_sessions",
-        { p_admin_id: admin_id }
-      );
+      const { data, error } = await db.rpc("revoke_admin_and_sessions", {
+        p_admin_id: admin_id
+      });
 
       if (error) {
-        return send(res, 500, {
-          success: false,
-          error: "REVOCATION_FAILED"
-        });
+        return send(res, 500, { success: false, error: "REVOCATION_FAILED" });
       }
 
       if (!data) {
@@ -172,10 +157,8 @@ export default async function handler(req, res) {
       error: "UNKNOWN_AUTHCORE_COMMAND",
       supported_types: ["register", "list", "revoke"]
     });
-
   } catch (error) {
     console.error("AUTHCORE_FAILURE", error);
-
     return send(res, 500, {
       success: false,
       error: "AUTHCORE_INTERNAL_ERROR"
