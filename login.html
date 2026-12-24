@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>LEDEV Admin — Authorization</title>
+<style>
+:root{color-scheme:dark;font-family:Inter,system-ui,Arial;background:#080d18;color:#e8eefc}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;background:radial-gradient(ellipse at 50% 0,#172b4d 0,transparent 55%),#080d18}
+.panel{width:min(430px,100%);padding:30px;border:1px solid #263957;border-radius:18px;background:#0d1626;box-shadow:0 24px 80px #0008}
+.brand{font-size:12px;letter-spacing:.22em;color:#7ba8f7;font-weight:800}.title{font-size:27px;margin:12px 0 8px}.muted{color:#91a1bb;font-size:14px;line-height:1.55}
+label{display:block;font-size:13px;margin:24px 0 8px;color:#b7c6df}input{width:100%;padding:14px;border-radius:10px;border:1px solid #344966;background:#080f1d;color:#fff;font-size:16px;outline:none}input:focus{border-color:#68a0ff}
+button{width:100%;margin-top:16px;padding:14px;border:0;border-radius:10px;background:#3478ed;color:white;font-weight:750;font-size:15px}
+.status{margin-top:16px;min-height:20px;font-size:13px;color:#a9b9d3}.error{color:#ff8585}.small{font-size:11px;color:#64748b;margin-top:24px}
+dialog{border:1px solid #743d4a;border-radius:14px;background:#1a1017;color:#fff;max-width:calc(100% - 30px);padding:24px}dialog::backdrop{background:#000b}
+</style></head>
+<body><main class="panel">
+<div class="brand">LEDEV / SECURITY CONSOLE</div><h1 class="title">Admin Authorization</h1>
+<p class="muted">Enter your registered administrator username to begin a one-time authorization.</p>
+<form id="loginForm"><label for="username">ADMIN USERNAME</label><input id="username" name="username" autocomplete="username" minlength="3" maxlength="64" required>
+<label for="password">ADMIN PASSWORD</label><input id="password" name="password" type="password" autocomplete="current-password" maxlength="128" required>
+<button id="submit" type="submit">CONTINUE</button></form>
+<div id="status" class="status" role="status"></div><div class="small">Protected access · One-time authorization · Secure session</div>
+</main>
+<dialog id="denied"><h2>Authorization LoginCode Identify Denied</h2><p id="deniedText">This authorization code is invalid or unavailable.</p><button id="deniedClose">RETURN TO LOGIN</button></dialog>
+<script>
+const form=document.querySelector('#loginForm'), statusBox=document.querySelector('#status'), dialog=document.querySelector('#denied');
+function deny(message='This authorization URL cannot be used.') {
+  document.querySelector('#deniedText').textContent=message;
+  if(!dialog.open) dialog.showModal();
+  history.replaceState(null,'',location.pathname+'#admin');
+}
+document.querySelector('#deniedClose').onclick=()=>{dialog.close();location.hash='admin';};
+async function verifyFromHash(){
+  const match=location.hash.match(/^#admin\?=([A-Za-z0-9-]+)_([A-Za-z0-9_-]+)$/);
+  if(!match) return;
+  const nav=performance.getEntriesByType('navigation')[0];
+  // Reloading a pending authorization URL is always denied.
+  if(nav && nav.type==='reload'){
+    try{await fetch('/api/auth/deny-code',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify({admin_id:match[1],login_code:match[2]})});}catch{}
+    deny('Refreshing a pending authorization URL is not permitted.');return;
+  }
+  const admin_id=match[1], login_code=match[2];
+  history.replaceState(null,'',location.pathname+'#admin');
+  try{
+    const r=await fetch('/api/auth/verify',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',cache:'no-store',body:JSON.stringify({admin_id,login_code})});
+    const data=await r.json();
+    if(!r.ok||!data.success){deny('The code was expired, already used, invalid, or the server could not authorize it.');return;}
+    location.replace('/dashboard.html');
+  }catch{deny('The connection failed. No login session was granted.');}
+}
+form.addEventListener('submit',async e=>{
+  e.preventDefault();const button=document.querySelector('#submit');button.disabled=true;statusBox.className='status';statusBox.textContent='Requesting authorization…';
+  try{
+    const r=await fetch('/api/auth/start',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',cache:'no-store',body:JSON.stringify({username:document.querySelector('#username').value,password:document.querySelector('#password').value})});
+    const data=await r.json();
+    if(!r.ok||!data.success) throw new Error('Username not found or authorization could not be started.');
+    // Keep the exact requested fragment shape; the server validates the code.
+    location.hash='admin?='+data.admin_id+'_'+data.login_code;
+    await verifyFromHash();
+  }catch(err){statusBox.className='status error';statusBox.textContent=err.message||'Authorization request failed.';}
+  finally{button.disabled=false;}
+});
+if(location.hash.startsWith('#admin?=')) verifyFromHash();
+</script></body></html>
