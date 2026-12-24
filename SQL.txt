@@ -1,0 +1,16 @@
+LEDEV Admin v2.0 — SQL Setup Instructions
+==========================================
+
+1. Open your Supabase project dashboard
+2. Go to SQL Editor → New query
+3. Copy the ENTIRE contents of:
+   supabase/RESET_AND_INSTALL.sql
+4. Paste and click RUN
+5. After it succeeds, open a new query
+6. Copy the ENTIRE contents of:
+   supabase/VERIFY_RESET.sql
+7. Paste and click RUN
+8. Check that the 4 tables, 2 functions, and RLS=true appear
+
+That is all you need to do on the database side.
+The Vercel project will use the service_role key to talk to these tables.
